@@ -100,11 +100,24 @@ defmodule Darks.MockClient do
 
   @doc false
   @spec transfer(map()) ::
-          {:ok, %{tx_hash: String.t(), tx_key: String.t(), fee: integer()}} | {:error, term()}
+          {:ok,
+           %{
+             tx_hash: String.t(),
+             tx_key: String.t(),
+             fee: integer(),
+             multisig_txset: String.t() | nil
+           }}
+          | {:error, term()}
   def transfer(_) do
     get_response(
       :transfer,
-      {:ok, %{tx_hash: "mock_tx_hash", tx_key: "mock_tx_key", fee: 30_000_000}}
+      {:ok,
+       %{
+         tx_hash: "mock_tx_hash",
+         tx_key: "mock_tx_key",
+         fee: 30_000_000,
+         multisig_txset: "mock_multisig_txset"
+       }}
     )
   end
 

@@ -122,11 +122,24 @@ defmodule Darks.Client do
   `:priority`, `:ring_size`. See Monero RPC docs for full parameter list.
   """
   @spec transfer(params :: map()) ::
-          {:ok, %{tx_hash: String.t(), tx_key: String.t(), fee: integer()}} | {:error, term()}
+          {:ok,
+           %{
+             tx_hash: String.t(),
+             tx_key: String.t(),
+             fee: integer(),
+             multisig_txset: String.t() | nil
+           }}
+          | {:error, term()}
   def transfer(params) do
     case rpc_call("transfer", params) do
-      {:ok, %{"tx_hash" => hash, "tx_key" => key, "fee" => fee}} ->
-        {:ok, %{tx_hash: hash, tx_key: key, fee: fee}}
+      {:ok, %{"tx_hash" => hash, "tx_key" => key, "fee" => fee} = result} ->
+        {:ok,
+         %{
+           tx_hash: hash,
+           tx_key: key,
+           fee: fee,
+           multisig_txset: Map.get(result, "multisig_txset")
+         }}
 
       {:ok, _} ->
         {:error, :unexpected_response}
