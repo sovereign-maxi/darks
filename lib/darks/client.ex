@@ -225,7 +225,11 @@ defmodule Darks.Client do
           {:ok, %{address: String.t(), multisig_info: String.t()}} | {:error, term()}
   def make_multisig(threshold, multisig_info)
       when is_integer(threshold) and threshold > 0 and is_list(multisig_info) do
-    params = %{multisig_required: threshold, multisig_info: multisig_info}
+    # monero-wallet-rpc's make_multisig expects `threshold` — the
+    # earlier `multisig_required` key was silently ignored and the
+    # RPC raised "tried to set invalid threshold" because the actual
+    # field defaulted to zero.
+    params = %{threshold: threshold, multisig_info: multisig_info}
 
     case rpc_call("make_multisig", params) do
       {:ok, %{"address" => address, "multisig_info" => info}} ->
