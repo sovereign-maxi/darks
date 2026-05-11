@@ -29,7 +29,7 @@ defmodule Darks.Multisig do
           {:ok, %{filename: String.t(), created: boolean()}} | {:error, term()}
   def create_wallet(filename, password \\ "") do
     with {:ok, result} <- do_create_or_open(filename, password),
-         :ok <- client().set_attribute("enable-multisig-experimental", "1") do
+         :ok <- client().set_attribute("enable_multisig_experimental", "1") do
       {:ok, result}
     end
   end
