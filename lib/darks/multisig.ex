@@ -19,10 +19,22 @@ defmodule Darks.Multisig do
   per-node RPC errors. If the wallet existed, this also issues an
   `open_wallet` so the RPC is left with that wallet as current —
   the same end state a fresh `create_wallet` produces.
+
+  Sets the `enable-multisig-experimental` wallet attribute on the
+  freshly-opened wallet. monero v0.18 gates the multisig RPCs
+  behind this per-wallet flag — without it, `finalize_multisig`
+  raises code -48 even after a successful make round.
   """
   @spec create_wallet(filename :: String.t(), password :: String.t()) ::
           {:ok, %{filename: String.t(), created: boolean()}} | {:error, term()}
   def create_wallet(filename, password \\ "") do
+    with {:ok, result} <- do_create_or_open(filename, password),
+         :ok <- client().set_attribute("enable-multisig-experimental", "1") do
+      {:ok, result}
+    end
+  end
+
+  defp do_create_or_open(filename, password) do
     case client().create_wallet(filename, password) do
       :ok ->
         {:ok, %{filename: filename, created: true}}

@@ -208,6 +208,30 @@ defmodule Darks.Client do
     end
   end
 
+  @doc """
+  Set a per-wallet attribute. Mirrors the `set` command in
+  monero-wallet-cli — attributes are stored in the wallet's keys
+  file and persist across opens. Used to flip toggles like
+  `enable-multisig-experimental`.
+  """
+  @spec set_attribute(key :: String.t(), value :: String.t()) :: :ok | {:error, term()}
+  def set_attribute(key, value) when is_binary(key) and is_binary(value) do
+    case rpc_call("set_attribute", %{key: key, value: value}) do
+      {:ok, _} -> :ok
+      error -> error
+    end
+  end
+
+  @doc "Read a per-wallet attribute previously set via set_attribute/2."
+  @spec get_attribute(key :: String.t()) :: {:ok, String.t()} | {:error, term()}
+  def get_attribute(key) when is_binary(key) do
+    case rpc_call("get_attribute", %{key: key}) do
+      {:ok, %{"value" => value}} when is_binary(value) -> {:ok, value}
+      {:ok, _} -> {:error, :unexpected_response}
+      error -> error
+    end
+  end
+
   # --- Multisig RPCs ---
 
   @doc "Prepare this wallet for multisig by returning the multisig info string."
