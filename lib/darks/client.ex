@@ -149,6 +149,53 @@ defmodule Darks.Client do
     end
   end
 
+  @doc """
+  Describe a multisig transaction set without signing or submitting it.
+
+  Returns the recipients (addresses + amounts) and fee parsed from
+  the multisig tx blob. Used by signing peers to inspect what they
+  are being asked to sign before committing a signature — defense
+  in depth against a compromised leader sending an arbitrary
+  unsigned tx for blind co-signature.
+  """
+  @spec describe_transfer(multisig_txset :: String.t()) ::
+          {:ok,
+           %{
+             recipients: [%{address: String.t(), amount: non_neg_integer()}],
+             fee: non_neg_integer(),
+             amount_in: non_neg_integer(),
+             amount_out: non_neg_integer(),
+             change_amount: non_neg_integer(),
+             change_address: String.t() | nil
+           }}
+          | {:error, term()}
+  def describe_transfer(multisig_txset) when is_binary(multisig_txset) do
+    case rpc_call("describe_transfer", %{multisig_txset: multisig_txset}) do
+      {:ok, %{"desc" => [desc | _]}} when is_map(desc) ->
+        {:ok,
+         %{
+           recipients: parse_recipients(Map.get(desc, "recipients", [])),
+           fee: Map.get(desc, "fee", 0),
+           amount_in: Map.get(desc, "amount_in", 0),
+           amount_out: Map.get(desc, "amount_out", 0),
+           change_amount: Map.get(desc, "change_amount", 0),
+           change_address: Map.get(desc, "change_address")
+         }}
+
+      {:ok, _} ->
+        {:error, :unexpected_response}
+
+      error ->
+        error
+    end
+  end
+
+  defp parse_recipients(list) when is_list(list) do
+    Enum.map(list, fn r ->
+      %{address: Map.get(r, "address", ""), amount: Map.get(r, "amount", 0)}
+    end)
+  end
+
   @doc "Check Monero daemon health by verifying block height."
   @spec health_check() :: :ok | {:error, term()}
   def health_check do

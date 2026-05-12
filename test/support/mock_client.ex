@@ -150,6 +150,23 @@ defmodule Darks.MockClient do
   end
 
   @doc false
+  @spec describe_transfer(String.t()) :: {:ok, map()} | {:error, term()}
+  def describe_transfer(_) do
+    get_response(
+      :describe_transfer,
+      {:ok,
+       %{
+         recipients: [%{address: "mock_recipient", amount: 1_000_000_000_000}],
+         fee: 10_000_000,
+         amount_in: 1_010_000_000,
+         amount_out: 1_000_000_000_000,
+         change_amount: 0,
+         change_address: nil
+       }}
+    )
+  end
+
+  @doc false
   @spec export_multisig_info() :: {:ok, %{info: String.t()}} | {:error, term()}
   def export_multisig_info do
     get_response(:export_multisig_info, {:ok, %{info: "mock_export_info"}})

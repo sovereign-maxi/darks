@@ -95,6 +95,26 @@ defmodule Darks.Multisig do
     client().import_multisig_info(info)
   end
 
+  @doc """
+  Describe a multisig transaction set: recipients, amounts, fee.
+  Used by signing peers to inspect a leader-built unsigned tx
+  before committing a signature.
+  """
+  @spec describe(tx_data_hex :: String.t()) ::
+          {:ok,
+           %{
+             recipients: [%{address: String.t(), amount: non_neg_integer()}],
+             fee: non_neg_integer(),
+             amount_in: non_neg_integer(),
+             amount_out: non_neg_integer(),
+             change_amount: non_neg_integer(),
+             change_address: String.t() | nil
+           }}
+          | {:error, term()}
+  def describe(tx_data_hex) do
+    client().describe_transfer(tx_data_hex)
+  end
+
   @doc "Sign a multisig transaction."
   @spec sign(tx_data_hex :: String.t()) ::
           {:ok, %{tx_data_hex: String.t(), tx_hash_list: [String.t()]}} | {:error, term()}
