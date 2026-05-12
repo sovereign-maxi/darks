@@ -68,9 +68,17 @@ defmodule Darks.Multisig do
     client().make_multisig(threshold, multisig_info)
   end
 
-  @doc "Exchange keys with peers to finalize the multisig wallet."
+  @doc """
+  Exchange keys with peers to advance the multisig setup.
+
+  Returns `{:ok, %{address: address, multisig_info: info}}`. When
+  `address` is a non-empty Monero address the wallet is fully
+  formed; when `address == ""` more rounds are required and the
+  caller must feed `multisig_info` back into another `exchange_keys`
+  round (after collecting peers' `multisig_info` strings).
+  """
   @spec exchange_keys(multisig_info :: [String.t()]) ::
-          {:ok, %{address: String.t()}} | {:error, term()}
+          {:ok, %{address: String.t(), multisig_info: String.t()}} | {:error, term()}
   def exchange_keys(multisig_info) do
     client().exchange_multisig_keys(multisig_info)
   end

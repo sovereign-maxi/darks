@@ -281,18 +281,29 @@ defmodule Darks.Client do
   def make_multisig(_, _), do: {:error, :invalid_params}
 
   @doc """
-  Exchange keys with peers to finalize the multisig wallet.
+  Exchange keys with peers to advance the multisig setup.
 
-  The v0.18 replacement for the deprecated `finalize_multisig`.
-  Returns the shared multisig address on success.
+  Each round consumes peer info from the previous round and produces
+  either the final shared address (when this round finalizes the
+  wallet) or a fresh `multisig_info` string for the next round.
+  M-of-N where M < N requires `N - M` exchange rounds after make.
   """
   @spec exchange_multisig_keys(multisig_info :: [String.t()]) ::
-          {:ok, %{address: String.t()}} | {:error, term()}
+          {:ok, %{address: String.t(), multisig_info: String.t()}} | {:error, term()}
   def exchange_multisig_keys(multisig_info) do
     case rpc_call("exchange_multisig_keys", %{multisig_info: multisig_info}) do
-      {:ok, %{"address" => address}} when is_binary(address) -> {:ok, %{address: address}}
-      {:ok, _} -> {:error, :unexpected_response}
-      error -> error
+      {:ok, %{"address" => address, "multisig_info" => info}}
+      when is_binary(address) and is_binary(info) ->
+        {:ok, %{address: address, multisig_info: info}}
+
+      {:ok, %{"address" => address}} when is_binary(address) ->
+        {:ok, %{address: address, multisig_info: ""}}
+
+      {:ok, _} ->
+        {:error, :unexpected_response}
+
+      error ->
+        error
     end
   end
 
