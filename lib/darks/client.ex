@@ -159,6 +159,55 @@ defmodule Darks.Client do
     end
   end
 
+  # --- Wallet management RPCs ---
+
+  @doc """
+  Create a new empty wallet on the wallet RPC.
+
+  The wallet is created in the RPC's `--wallet-dir` and immediately
+  becomes the currently-open wallet on this RPC instance. Pass an
+  empty password for an unprotected wallet; the wallet RPC binds
+  to localhost and authenticates over loopback, so password-on-disk
+  buys little.
+
+  Idempotent at the protocol level: a second `create_wallet` with
+  the same filename returns `-21 Wallet already exists`.
+  """
+  @spec create_wallet(filename :: String.t(), password :: String.t(), language :: String.t()) ::
+          :ok | {:error, term()}
+  def create_wallet(filename, password \\ "", language \\ "English")
+      when is_binary(filename) and is_binary(password) and is_binary(language) do
+    params = %{filename: filename, password: password, language: language}
+
+    case rpc_call("create_wallet", params) do
+      {:ok, _} -> :ok
+      error -> error
+    end
+  end
+
+  @doc """
+  Open an existing wallet file on the wallet RPC.
+
+  Switches the RPC's current wallet to the named file. If another
+  wallet is already open it is closed first by the RPC.
+  """
+  @spec open_wallet(filename :: String.t(), password :: String.t()) :: :ok | {:error, term()}
+  def open_wallet(filename, password \\ "") when is_binary(filename) and is_binary(password) do
+    case rpc_call("open_wallet", %{filename: filename, password: password}) do
+      {:ok, _} -> :ok
+      error -> error
+    end
+  end
+
+  @doc "Close the currently open wallet. Persists state to disk first."
+  @spec close_wallet() :: :ok | {:error, term()}
+  def close_wallet do
+    case rpc_call("close_wallet") do
+      {:ok, _} -> :ok
+      error -> error
+    end
+  end
+
   # --- Multisig RPCs ---
 
   @doc "Prepare this wallet for multisig by returning the multisig info string."

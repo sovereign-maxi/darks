@@ -9,6 +9,45 @@ defmodule Darks.Multisig do
 
   # --- Public API ---
 
+  @doc """
+  Create the empty wallet that the multisig ceremony will mutate.
+
+  Idempotent: returns `{:ok, %{filename: filename, created: bool}}`
+  whether the wallet was newly created or already existed. Treating
+  `wallet_already_exists` (RPC code `-21`) as success keeps the
+  federation bootstrap re-runnable without operators inspecting
+  per-node RPC errors. If the wallet existed, this also issues an
+  `open_wallet` so the RPC is left with that wallet as current —
+  the same end state a fresh `create_wallet` produces.
+  """
+  @spec create_wallet(filename :: String.t(), password :: String.t()) ::
+          {:ok, %{filename: String.t(), created: boolean()}} | {:error, term()}
+  def create_wallet(filename, password \\ "") do
+    case client().create_wallet(filename, password) do
+      :ok ->
+        {:ok, %{filename: filename, created: true}}
+
+      {:error, {:rpc_error, %{"code" => -21}}} ->
+        case client().open_wallet(filename, password) do
+          :ok -> {:ok, %{filename: filename, created: false}}
+          error -> error
+        end
+
+      error ->
+        error
+    end
+  end
+
+  @doc "Open an existing wallet file. Switches the RPC's current wallet."
+  @spec open_wallet(filename :: String.t(), password :: String.t()) ::
+          {:ok, %{filename: String.t()}} | {:error, term()}
+  def open_wallet(filename, password \\ "") do
+    case client().open_wallet(filename, password) do
+      :ok -> {:ok, %{filename: filename}}
+      error -> error
+    end
+  end
+
   @doc "Prepare this wallet for multisig. Returns the multisig info string."
   @spec prepare() :: {:ok, %{multisig_info: String.t()}} | {:error, term()}
   def prepare do
