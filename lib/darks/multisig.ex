@@ -19,22 +19,10 @@ defmodule Darks.Multisig do
   per-node RPC errors. If the wallet existed, this also issues an
   `open_wallet` so the RPC is left with that wallet as current —
   the same end state a fresh `create_wallet` produces.
-
-  Sets the `enable-multisig-experimental` wallet attribute on the
-  freshly-opened wallet. monero v0.18 gates the multisig RPCs
-  behind this per-wallet flag — without it, `finalize_multisig`
-  raises code -48 even after a successful make round.
   """
   @spec create_wallet(filename :: String.t(), password :: String.t()) ::
           {:ok, %{filename: String.t(), created: boolean()}} | {:error, term()}
   def create_wallet(filename, password \\ "") do
-    with {:ok, result} <- do_create_or_open(filename, password),
-         :ok <- client().set_attribute("enable_multisig_experimental", "1") do
-      {:ok, result}
-    end
-  end
-
-  defp do_create_or_open(filename, password) do
     case client().create_wallet(filename, password) do
       :ok ->
         {:ok, %{filename: filename, created: true}}
@@ -60,10 +48,17 @@ defmodule Darks.Multisig do
     end
   end
 
-  @doc "Prepare this wallet for multisig. Returns the multisig info string."
+  @doc """
+  Prepare this wallet for multisig. Returns the multisig info string.
+
+  Always passes `enable_multisig_experimental: true` — this module
+  exists specifically to drive a multisig ceremony, so the gate
+  must be lifted. The flag persists to the keys file on first save,
+  so subsequent `open_wallet` calls inherit it.
+  """
   @spec prepare() :: {:ok, %{multisig_info: String.t()}} | {:error, term()}
   def prepare do
-    client().prepare_multisig()
+    client().prepare_multisig(true)
   end
 
   @doc "Make a multisig wallet from peer info strings."
@@ -73,11 +68,11 @@ defmodule Darks.Multisig do
     client().make_multisig(threshold, multisig_info)
   end
 
-  @doc "Finalize the multisig wallet with peer info from the make step."
-  @spec finalize(multisig_info :: [String.t()]) ::
+  @doc "Exchange keys with peers to finalize the multisig wallet."
+  @spec exchange_keys(multisig_info :: [String.t()]) ::
           {:ok, %{address: String.t()}} | {:error, term()}
-  def finalize(multisig_info) do
-    client().finalize_multisig(multisig_info)
+  def exchange_keys(multisig_info) do
+    client().exchange_multisig_keys(multisig_info)
   end
 
   @doc "Export multisig info for syncing with peers."

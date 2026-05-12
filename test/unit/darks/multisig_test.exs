@@ -37,15 +37,15 @@ defmodule Darks.MultisigTest do
     end
   end
 
-  describe "finalize/1" do
+  describe "exchange_keys/1" do
     test "returns finalized address" do
-      assert {:ok, %{address: addr}} = Multisig.finalize(["peer_info"])
+      assert {:ok, %{address: addr}} = Multisig.exchange_keys(["peer_info"])
       assert is_binary(addr)
     end
 
     test "propagates errors" do
-      MockClient.set_response(:finalize_multisig, {:error, :already_finalized})
-      assert {:error, :already_finalized} = Multisig.finalize(["info"])
+      MockClient.set_response(:exchange_multisig_keys, {:error, :already_finalized})
+      assert {:error, :already_finalized} = Multisig.exchange_keys(["info"])
     end
   end
 

@@ -128,8 +128,8 @@ defmodule Darks.MockClient do
   end
 
   @doc false
-  @spec prepare_multisig() :: {:ok, %{multisig_info: String.t()}} | {:error, term()}
-  def prepare_multisig do
+  @spec prepare_multisig(boolean()) :: {:ok, %{multisig_info: String.t()}} | {:error, term()}
+  def prepare_multisig(_ \\ false) do
     get_response(:prepare_multisig, {:ok, %{multisig_info: "mock_multisig_info"}})
   end
 
@@ -144,9 +144,9 @@ defmodule Darks.MockClient do
   end
 
   @doc false
-  @spec finalize_multisig([String.t()]) :: {:ok, %{address: String.t()}} | {:error, term()}
-  def finalize_multisig(_) do
-    get_response(:finalize_multisig, {:ok, %{address: "mock_finalized_addr"}})
+  @spec exchange_multisig_keys([String.t()]) :: {:ok, %{address: String.t()}} | {:error, term()}
+  def exchange_multisig_keys(_) do
+    get_response(:exchange_multisig_keys, {:ok, %{address: "mock_finalized_addr"}})
   end
 
   @doc false

@@ -57,8 +57,8 @@ defmodule Darks.ClientTest do
       assert {:ok, %{address: _, multisig_info: _}} = MockClient.make_multisig(2, ["info"])
     end
 
-    test "finalize_multisig/1 exists" do
-      assert {:ok, %{address: _}} = MockClient.finalize_multisig(["info"])
+    test "exchange_multisig_keys/1 exists" do
+      assert {:ok, %{address: _}} = MockClient.exchange_multisig_keys(["info"])
     end
 
     test "export_multisig_info/0 exists" do

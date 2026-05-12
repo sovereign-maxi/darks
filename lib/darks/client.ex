@@ -234,10 +234,21 @@ defmodule Darks.Client do
 
   # --- Multisig RPCs ---
 
-  @doc "Prepare this wallet for multisig by returning the multisig info string."
-  @spec prepare_multisig() :: {:ok, %{multisig_info: String.t()}} | {:error, term()}
-  def prepare_multisig do
-    case rpc_call("prepare_multisig") do
+  @doc """
+  Prepare this wallet for multisig by returning the multisig info string.
+
+  `enable_multisig_experimental` flips the wallet's in-memory
+  multisig gate that monero v0.18 requires for finalize. The flag
+  persists to the keys file on the next save (e.g. make_multisig),
+  so once set here every later open_wallet reloads it
+  transparently. See upstream `wallet_rpc_server.cpp on_prepare_multisig`.
+  """
+  @spec prepare_multisig(enable_experimental :: boolean()) ::
+          {:ok, %{multisig_info: String.t()}} | {:error, term()}
+  def prepare_multisig(enable_experimental \\ false) when is_boolean(enable_experimental) do
+    params = %{enable_multisig_experimental: enable_experimental}
+
+    case rpc_call("prepare_multisig", params) do
       {:ok, %{"multisig_info" => info}} when is_binary(info) -> {:ok, %{multisig_info: info}}
       {:ok, _} -> {:error, :unexpected_response}
       error -> error
@@ -270,15 +281,14 @@ defmodule Darks.Client do
   def make_multisig(_, _), do: {:error, :invalid_params}
 
   @doc """
-  Finalize the multisig wallet with peer info from the make step.
+  Exchange keys with peers to finalize the multisig wallet.
 
-  Uses `exchange_multisig_keys` — the v0.18 method that replaces the
-  deprecated `finalize_multisig` and is not gated behind the
-  experimental flag. Returns the shared address on success.
+  The v0.18 replacement for the deprecated `finalize_multisig`.
+  Returns the shared multisig address on success.
   """
-  @spec finalize_multisig(multisig_info :: [String.t()]) ::
+  @spec exchange_multisig_keys(multisig_info :: [String.t()]) ::
           {:ok, %{address: String.t()}} | {:error, term()}
-  def finalize_multisig(multisig_info) do
+  def exchange_multisig_keys(multisig_info) do
     case rpc_call("exchange_multisig_keys", %{multisig_info: multisig_info}) do
       {:ok, %{"address" => address}} when is_binary(address) -> {:ok, %{address: address}}
       {:ok, _} -> {:error, :unexpected_response}
