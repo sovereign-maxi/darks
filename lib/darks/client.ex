@@ -269,11 +269,17 @@ defmodule Darks.Client do
 
   def make_multisig(_, _), do: {:error, :invalid_params}
 
-  @doc "Finalize the multisig wallet with peer info from the make step."
+  @doc """
+  Finalize the multisig wallet with peer info from the make step.
+
+  Uses `exchange_multisig_keys` — the v0.18 method that replaces the
+  deprecated `finalize_multisig` and is not gated behind the
+  experimental flag. Returns the shared address on success.
+  """
   @spec finalize_multisig(multisig_info :: [String.t()]) ::
           {:ok, %{address: String.t()}} | {:error, term()}
   def finalize_multisig(multisig_info) do
-    case rpc_call("finalize_multisig", %{multisig_info: multisig_info}) do
+    case rpc_call("exchange_multisig_keys", %{multisig_info: multisig_info}) do
       {:ok, %{"address" => address}} when is_binary(address) -> {:ok, %{address: address}}
       {:ok, _} -> {:error, :unexpected_response}
       error -> error
