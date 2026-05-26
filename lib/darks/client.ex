@@ -9,7 +9,7 @@ defmodule Darks.Client do
   Amounts are in piconero (1 XMR = 1_000_000_000_000 piconero).
 
   The wallet RPC endpoint MUST be on a trusted network (localhost or
-  encrypted tunnel). It has full control over wallet funds — never
+  encrypted tunnel). It has full control over wallet funds; never
   expose it to untrusted networks.
 
   ## Configuration
@@ -154,7 +154,7 @@ defmodule Darks.Client do
 
   Returns the recipients (addresses + amounts) and fee parsed from
   the multisig tx blob. Used by signing peers to inspect what they
-  are being asked to sign before committing a signature — defense
+  are being asked to sign before committing a signature: defense
   in depth against a compromised leader sending an arbitrary
   unsigned tx for blind co-signature.
   """
@@ -257,7 +257,7 @@ defmodule Darks.Client do
 
   @doc """
   Set a per-wallet attribute. Mirrors the `set` command in
-  monero-wallet-cli — attributes are stored in the wallet's keys
+  monero-wallet-cli; attributes are stored in the wallet's keys
   file and persist across opens. Used to flip toggles like
   `enable-multisig-experimental`.
   """
@@ -307,7 +307,7 @@ defmodule Darks.Client do
           {:ok, %{address: String.t(), multisig_info: String.t()}} | {:error, term()}
   def make_multisig(threshold, multisig_info)
       when is_integer(threshold) and threshold > 0 and is_list(multisig_info) do
-    # monero-wallet-rpc's make_multisig expects `threshold` — the
+    # monero-wallet-rpc's make_multisig expects `threshold`. The
     # earlier `multisig_required` key was silently ignored and the
     # RPC raised "tried to set invalid threshold" because the actual
     # field defaulted to zero.

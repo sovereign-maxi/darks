@@ -32,7 +32,7 @@ end
 │  │(deposit watch)│  │(payout/refund)│                           │
 │  └───────────────┘  └───────────────┘                           │
 │                                                                 │
-│  Stateless — the consuming app manages persistence and          │
+│  Stateless. The consuming app manages persistence and           │
 │  lifecycle. Poller is the only stateful component (GenServer).  │
 └─────────────────────────────────────────────────────────────────┘
 ```
@@ -41,11 +41,11 @@ end
 
 | Module | Purpose |
 |--------|---------|
-| `Darks.Client` | Monero wallet JSON-RPC client — `get_balance/1`, `get_transfers/1`, `get_transfer_by_txid/1`, `create_address/1`, `get_address/1`, `get_height/0`, `transfer/1`, `health_check/0`, plus multisig RPCs |
-| `Darks.Address` | Subaddress generation — `create/1` |
-| `Darks.Poller` | GenServer deposit watcher — `start_link/1` with callback-driven lifecycle |
-| `Darks.TxBuilder` | Build transfer params — `build_payout/2`, `build_refund/2` |
-| `Darks.Multisig` | Multisig wallet operations — `prepare/0`, `make/2`, `finalize/1`, `export_info/0`, `import_info/1`, `sign/1`, `submit/1` |
+| `Darks.Client` | Monero wallet JSON-RPC client: `get_balance/1`, `get_transfers/1`, `get_transfer_by_txid/1`, `create_address/1`, `get_address/1`, `get_height/0`, `transfer/1`, `health_check/0`, plus multisig RPCs |
+| `Darks.Address` | Subaddress generation: `create/1` |
+| `Darks.Poller` | GenServer deposit watcher: `start_link/1` with callback-driven lifecycle |
+| `Darks.TxBuilder` | Build transfer params: `build_payout/2`, `build_refund/2` |
+| `Darks.Multisig` | Multisig wallet operations: `create_wallet/2`, `open_wallet/2`, `prepare/0`, `make/2`, `exchange_keys/1`, `export_info/0`, `import_info/1`, `describe/1`, `sign/1`, `submit/1` |
 
 ## Usage
 
@@ -89,7 +89,7 @@ alias Darks.Client
 ```elixir
 alias Darks.TxBuilder
 
-# Build payout params (does NOT call RPC — Monero handles coin selection)
+# Build payout params (does NOT call RPC; Monero handles coin selection)
 {:ok, params} = TxBuilder.build_payout(destination_address, amount_piconero)
 # => %{destinations: [...], priority: 1, ring_size: 16, do_not_relay: true, get_tx_hex: true}
 
@@ -121,21 +121,34 @@ alias Darks.TxBuilder
 ```elixir
 alias Darks.Multisig
 
-# Prepare wallet for multisig
-{:ok, %{multisig_info: info}} = Multisig.prepare()
+# Create or open the wallet the multisig ceremony will mutate.
+# Idempotent: returns {:ok, %{filename, created: bool}} whether the
+# wallet was newly created or already existed.
+{:ok, _} = Multisig.create_wallet("federation", password)
 
-# Make multisig wallet (2-of-3)
-{:ok, %{address: addr, multisig_info: info}} = Multisig.make(2, [peer1_info, peer2_info])
+# Round 1: each peer prepares and broadcasts its initial multisig info.
+{:ok, %{multisig_info: my_info}} = Multisig.prepare()
 
-# Finalize
-{:ok, %{address: final_addr}} = Multisig.finalize([peer1_info, peer2_info])
+# Round 2: combine peer infos with `make`. For 2-of-N, this may
+# return the final address; for higher thresholds, more rounds follow.
+{:ok, %{address: addr, multisig_info: round_info}} =
+  Multisig.make(2, [peer1_info, peer2_info])
 
-# Sync with peers
-{:ok, %{info: export}} = Multisig.export_info()
+# Round 3+: when `address == ""`, more rounds are required. Feed
+# `multisig_info` back through `exchange_keys` after collecting the
+# corresponding round_info from peers.
+{:ok, %{address: final_addr, multisig_info: _}} =
+  Multisig.exchange_keys([peer1_round_info, peer2_round_info])
+
+# Sync output data with peers between transfers.
+{:ok, %{info: my_export}} = Multisig.export_info()
 {:ok, %{n_outputs: n}} = Multisig.import_info([peer1_export, peer2_export])
 
-# Sign and submit
-{:ok, %{tx_data_hex: signed, tx_hash_list: hashes}} = Multisig.sign(tx_hex)
+# Signing peers inspect the leader-built transaction before signing.
+{:ok, %{recipients: dests, fee: fee}} = Multisig.describe(unsigned_tx_hex)
+
+# Sign and submit.
+{:ok, %{tx_data_hex: signed, tx_hash_list: hashes}} = Multisig.sign(unsigned_tx_hex)
 {:ok, %{tx_hash_list: submitted}} = Multisig.submit(signed)
 ```
 
@@ -145,7 +158,7 @@ The Poller accepts callback functions for each lifecycle event. All callbacks ar
 
 | Callback | Payload | When |
 |----------|---------|------|
-| `:lookup_subaddress` | `subaddr_index -> {:ok, ref} \| :not_found` | Every transfer — maps subaddress to app reference |
+| `:lookup_subaddress` | `subaddr_index -> {:ok, ref} \| :not_found` | Every transfer; maps subaddress to app reference |
 | `:on_deposit` | `%{ref, txid, address, amount, confirmations}` | New deposit detected at a monitored subaddress |
 | `:on_confirmation` | `%{ref, txid, confirmations, required}` | Confirmation count increases |
 | `:on_confirmed` | `%{ref, txid, confirmations, required}` | Required confirmations reached (fires once) |
@@ -156,7 +169,7 @@ Callbacks run asynchronously in spawned processes to avoid blocking the poller. 
 
 ## Architecture
 
-Darks is a **stateless library** — all functions read config from application environment and return results without maintaining connections or state. The single exception is `Darks.Poller`, a GenServer that polls `get_transfers` and tracks pending confirmations in memory. The consuming application owns persistence, lifecycle, and supervision.
+Darks is a stateless library: all functions read config from application environment and return results without maintaining connections or state. The single exception is `Darks.Poller`, a GenServer that polls `get_transfers` and tracks pending confirmations in memory. The consuming application owns persistence, lifecycle, and supervision.
 
 Amounts are in **piconero** (1 XMR = 1,000,000,000,000 piconero). The Client posts to `/json_rpc` at the configured wallet RPC URL.
 
@@ -171,7 +184,7 @@ config :darks,
   finch_name: Darks.Finch,                    # Finch pool name (must be started by your app)
   timeout_ms: 10_000                          # RPC receive timeout (default: 10s)
 
-# config/test.exs — swap client for mock
+# config/test.exs; swap client for mock
 config :darks, client: Darks.MockClient
 ```
 

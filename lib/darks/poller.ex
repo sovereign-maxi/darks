@@ -3,26 +3,26 @@ defmodule Darks.Poller do
   Periodically polls Monero wallet RPC to detect new deposits, track
   confirmations, sync balance, and check node health.
 
-  Uses callbacks instead of an event bus — the calling application
+  Uses callbacks instead of an event bus: the calling application
   provides functions to handle each lifecycle event.
 
   ## Options
 
-  - `:lookup_subaddress` — `fn subaddr_index -> {:ok, ref} | :not_found end` (required)
-  - `:on_deposit` — callback for new deposits (optional)
-  - `:on_confirmation` — callback for confirmation updates (optional)
-  - `:on_confirmed` — callback when required confirmations reached (optional)
-  - `:on_unconfirmed` — callback when a previously-confirmed deposit drops below threshold.
+  * `:lookup_subaddress`: `fn subaddr_index -> {:ok, ref} | :not_found end` (required)
+  * `:on_deposit`: callback for new deposits (optional)
+  * `:on_confirmation`: callback for confirmation updates (optional)
+  * `:on_confirmed`: callback when required confirmations reached (optional)
+  * `:on_unconfirmed`: callback when a previously-confirmed deposit drops below threshold.
     Only fires for deposits where `on_confirmed` already fired. Always preceded by `on_reorg`.
-  - `:on_reorg` — callback for any confirmation count decrease (optional)
-  - `:on_balance` — callback for balance changes (optional)
-  - `:on_health` — callback for health status changes (optional)
-  - `:confirmations` — required confirmations (default: 10)
-  - `:poll_interval_ms` — deposit poll interval (default: 15_000)
-  - `:balance_interval_ms` — balance sync interval (default: 30_000)
-  - `:health_interval_ms` — health check interval (default: 60_000)
-  - `:max_tracked` — maximum tracked deposits before eviction (default: 10_000)
-  - `:name` — GenServer name (default: __MODULE__)
+  * `:on_reorg`: callback for any confirmation count decrease (optional)
+  * `:on_balance`: callback for balance changes (optional)
+  * `:on_health`: callback for health status changes (optional)
+  * `:confirmations`: required confirmations (default: 10)
+  * `:poll_interval_ms`: deposit poll interval (default: 15_000)
+  * `:balance_interval_ms`: balance sync interval (default: 30_000)
+  * `:health_interval_ms`: health check interval (default: 60_000)
+  * `:max_tracked`: maximum tracked deposits before eviction (default: 10_000)
+  * `:name`: GenServer name (default: `__MODULE__`)
   """
 
   use GenServer

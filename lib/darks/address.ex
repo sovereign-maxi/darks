@@ -5,7 +5,7 @@ defmodule Darks.Address do
   Subaddresses are cryptographically unlinkable to the main wallet
   address on-chain, providing privacy for deposit attribution.
 
-  Stateless — GenServer wrapping is the application's responsibility.
+  Stateless; GenServer wrapping is the application's responsibility.
   """
 
   @doc "Create a new subaddress in the given account."

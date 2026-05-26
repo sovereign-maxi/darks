@@ -17,8 +17,8 @@ defmodule Darks.Multisig do
   `wallet_already_exists` (RPC code `-21`) as success keeps the
   federation bootstrap re-runnable without operators inspecting
   per-node RPC errors. If the wallet existed, this also issues an
-  `open_wallet` so the RPC is left with that wallet as current —
-  the same end state a fresh `create_wallet` produces.
+  `open_wallet` so the RPC is left with that wallet as current,
+  matching the end state a fresh `create_wallet` produces.
   """
   @spec create_wallet(filename :: String.t(), password :: String.t()) ::
           {:ok, %{filename: String.t(), created: boolean()}} | {:error, term()}
@@ -51,7 +51,7 @@ defmodule Darks.Multisig do
   @doc """
   Prepare this wallet for multisig. Returns the multisig info string.
 
-  Always passes `enable_multisig_experimental: true` — this module
+  Always passes `enable_multisig_experimental: true`; this module
   exists specifically to drive a multisig ceremony, so the gate
   must be lifted. The flag persists to the keys file on first save,
   so subsequent `open_wallet` calls inherit it.

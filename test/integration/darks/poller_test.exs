@@ -24,7 +24,7 @@ defmodule Darks.PollerTest do
       on_balance: fn payload -> send(test_pid, {:balance, payload}) end,
       on_health: fn payload -> send(test_pid, {:health, payload}) end,
       confirmations: 3,
-      # Use long intervals — tests trigger poll cycles manually via send.
+      # Use long intervals; tests trigger poll cycles manually via send.
       poll_interval_ms: 60_000,
       balance_interval_ms: 60_000,
       health_interval_ms: 60_000,
@@ -133,7 +133,7 @@ defmodule Darks.PollerTest do
 
       assert_receive {:deposit, %{txid: "tx_dup"}}
 
-      # Second poll — same txid should not fire again.
+      # Second poll; same txid should not fire again.
       trigger_poll(pid)
       refute_receive {:deposit, %{txid: "tx_dup"}}, 50
     end
@@ -239,7 +239,7 @@ defmodule Darks.PollerTest do
       trigger_poll(pid)
       assert_receive {:confirmed, %{txid: "tx_reach", confirmations: 3}}
 
-      # More confirmations — should NOT fire again
+      # More confirmations; should NOT fire again
       MockClient.set_response(
         :get_transfers,
         {:ok,
