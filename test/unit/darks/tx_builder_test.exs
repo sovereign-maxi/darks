@@ -38,6 +38,11 @@ defmodule Darks.TxBuilderTest do
       {:ok, params} = TxBuilder.build_payout(@valid_address, @valid_amount)
       assert params.get_tx_hex == true
     end
+
+    test "deducts tx fee from destination output (recipient bears fee)" do
+      {:ok, params} = TxBuilder.build_payout(@valid_address, @valid_amount)
+      assert params.subtract_fee_from_outputs == [0]
+    end
   end
 
   # --- build_refund ---

@@ -7,6 +7,16 @@ defmodule Darks.TxBuilder do
   so the builder only needs address and amount.
 
   Amounts are in piconero (1 XMR = 1_000_000_000_000 piconero).
+
+  ## Fee policy
+
+  Every transfer sets `subtract_fee_from_outputs: [0]` so the tx fee
+  is deducted from the destination amount, not from the sender's
+  reserves. Recipient receives `amount_piconero - fee`; the sending
+  wallet's outflow equals exactly `amount_piconero`. Keeps reserves
+  accounting in lockstep with payouts — no accumulating fee debt
+  against the sender. Matches the Bitcoin/Lightning convention
+  where the claimant pays the network fee on outbound funds.
   """
 
   @default_priority 1
@@ -37,6 +47,7 @@ defmodule Darks.TxBuilder do
       destinations: [%{address: address, amount: amount_piconero}],
       priority: @default_priority,
       ring_size: @default_ring_size,
+      subtract_fee_from_outputs: [0],
       do_not_relay: true,
       get_tx_hex: true
     }
