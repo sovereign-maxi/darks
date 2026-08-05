@@ -113,11 +113,11 @@ defmodule Darks.PollerTest do
 
       refute_receive {:deposit, %{txid: "tx_locked"}}, 50
 
-      # AND the txid is now in seen_txids so a subsequent poll
-      # doesn't retry — treating it as processed rather than
-      # continually rejecting.
+      # AND the (txid, subaddr_index) tuple is now in seen_txids so
+      # a subsequent poll doesn't retry — treating it as processed
+      # rather than continually rejecting.
       state = :sys.get_state(pid)
-      assert MapSet.member?(state.seen_txids, "tx_locked")
+      assert MapSet.member?(state.seen_txids, {"tx_locked", 1})
     end
 
     test "credits deposits with unlock_time = 0 (default honest case)" do
@@ -169,6 +169,118 @@ defmodule Darks.PollerTest do
       trigger_poll(pid)
 
       assert_receive {:deposit, %{ref: "swap_abc", txid: "tx_no_field"}}
+    end
+
+    test "drops explicitly-outgoing transfers regardless of subaddress" do
+      # Pre-fix `get_transfers` under `pending: true` returned entries
+      # from BOTH directions; the poller concatenated them without
+      # a type filter. An outgoing tx whose minor subaddress index
+      # happened to match a live quote would credit a WITHDRAWAL as
+      # a deposit. Latent today via the downstream index-0 guard;
+      # this test pins the primary filter as a permanent defence.
+      MockClient.set_response(
+        :get_transfers,
+        {:ok,
+         %{
+           "in" => [],
+           "pending" => [
+             %{
+               "txid" => "tx_outgoing",
+               "type" => "out",
+               "address" => "8subaddr_1",
+               "amount" => 5_000_000_000_000,
+               "confirmations" => 0,
+               "subaddr_index" => %{"major" => 0, "minor" => 1}
+             }
+           ],
+           "pool" => []
+         }}
+      )
+
+      pid = start_poller()
+      trigger_poll(pid)
+
+      refute_receive {:deposit, %{txid: "tx_outgoing"}}, 50
+    end
+
+    test "one tx paying two subaddresses produces two deposits" do
+      # Pre-fix `seen_txids` and `deposits` were both keyed on txid
+      # alone, so a single tx paying two subaddresses of the same
+      # wallet (wallet-rpc reports one entry per (txid, subaddress)
+      # tuple) landed only its FIRST entry — the second silently
+      # dropped, funds unattributed to the second live quote.
+      # Fix: key on the (txid, subaddress_index) tuple.
+      test_pid = self()
+
+      # Two subaddresses mapped to different refs.
+      lookup = fn
+        1 -> {:ok, "swap_first"}
+        2 -> {:ok, "swap_second"}
+        _ -> :not_found
+      end
+
+      MockClient.set_response(
+        :get_transfers,
+        {:ok,
+         %{
+           "in" => [
+             %{
+               "txid" => "tx_split",
+               "address" => "8subaddr_1",
+               "amount" => 1_000_000_000_000,
+               "confirmations" => 1,
+               "subaddr_index" => %{"major" => 0, "minor" => 1}
+             },
+             %{
+               "txid" => "tx_split",
+               "address" => "8subaddr_2",
+               "amount" => 2_000_000_000_000,
+               "confirmations" => 1,
+               "subaddr_index" => %{"major" => 0, "minor" => 2}
+             }
+           ],
+           "pending" => [],
+           "pool" => []
+         }}
+      )
+
+      pid =
+        start_poller(
+          lookup_subaddress: lookup,
+          on_deposit: fn payload -> send(test_pid, {:deposit, payload}) end
+        )
+
+      trigger_poll(pid)
+
+      assert_receive {:deposit, %{ref: "swap_first", txid: "tx_split", amount: 1_000_000_000_000}}
+      assert_receive {:deposit, %{ref: "swap_second", txid: "tx_split", amount: 2_000_000_000_000}}
+    end
+
+    test "drops pending entries with direction: 'out'" do
+      MockClient.set_response(
+        :get_transfers,
+        {:ok,
+         %{
+           "in" => [],
+           "pending" => [
+             %{
+               "txid" => "tx_pending_out",
+               "type" => "pending",
+               "direction" => "out",
+               "address" => "8subaddr_1",
+               "amount" => 1_000_000_000_000,
+               "confirmations" => 0,
+               "subaddr_index" => %{"major" => 0, "minor" => 1}
+             }
+           ],
+           "pool" => []
+         }}
+      )
+
+      pid = start_poller()
+      trigger_poll(pid)
+
+      refute_receive {:deposit, %{txid: "tx_pending_out"}}, 50
     end
 
     test "ignores transfers to unknown subaddresses" do

@@ -139,8 +139,29 @@ defmodule Darks.Poller do
     ins = Map.get(transfers, "in", [])
     pending = Map.get(transfers, "pending", [])
     pool = Map.get(transfers, "pool", [])
-    ins ++ pending ++ pool
+
+    # `get_transfers` under `pending: true` returns entries from
+    # BOTH directions — an outgoing tx in the mempool shows up here
+    # with `type: "out"`. Without a type filter, an outgoing tx
+    # whose minor subaddress index happened to match a live quote's
+    # index would be ingested as a DEPOSIT and credited. Latent
+    # today because outgoing entries carry `minor = 0` (dropped by
+    # the caller's index-0 guard), but a defensive filter here
+    # removes the class of bug entirely — no dependency on
+    # downstream guards.
+    Enum.filter(ins ++ pending ++ pool, &incoming?/1)
   end
+
+  # Explicitly-outgoing entries are dropped; everything else
+  # (`type: "in"`, `type: "pool"`, `type: "pending"` without a
+  # `direction: "out"` marker, or missing `type` on older
+  # wallet-rpc responses / test stubs) is treated as incoming.
+  # The subaddress-index guard downstream still catches the
+  # outgoing case (outgoing entries carry index 0) as a
+  # secondary defence.
+  defp incoming?(%{"type" => "out"}), do: false
+  defp incoming?(%{"direction" => "out"}), do: false
+  defp incoming?(_), do: true
 
   defp process_transfers(transfers, state) do
     Enum.reduce(transfers, state, fn transfer, acc ->
@@ -151,9 +172,15 @@ defmodule Darks.Poller do
   defp maybe_record_deposit(transfer, state) do
     subaddr_index = extract_subaddr_index(transfer)
     txid = transfer["txid"]
+    # Wallet-rpc reports one entry per (txid, subaddress_index)
+    # tuple — a single tx paying two subaddresses of the same
+    # wallet produces two entries. Dedup keyed on txid alone
+    # would drop the second entry silently, orphaning funds
+    # against a live quote. Key on the tuple instead.
+    dedup_key = {txid, subaddr_index}
 
     cond do
-      MapSet.member?(state.seen_txids, txid) ->
+      MapSet.member?(state.seen_txids, dedup_key) ->
         state
 
       time_locked?(transfer) ->
@@ -173,7 +200,7 @@ defmodule Darks.Poller do
           "Poller: skipping time-locked deposit, txid=#{txid}, unlock_time=#{transfer["unlock_time"]}"
         )
 
-        Map.update!(state, :seen_txids, &MapSet.put(&1, txid))
+        Map.update!(state, :seen_txids, &MapSet.put(&1, dedup_key))
 
       map_size(state.deposits) >= state.max_tracked ->
         Logger.warning(
@@ -185,7 +212,7 @@ defmodule Darks.Poller do
       true ->
         case safe_lookup(state.lookup_subaddress, subaddr_index) do
           {:ok, ref} ->
-            record_deposit(transfer, txid, ref, state)
+            record_deposit(transfer, dedup_key, subaddr_index, ref, state)
 
           _ ->
             state
@@ -205,7 +232,7 @@ defmodule Darks.Poller do
     end
   end
 
-  defp record_deposit(transfer, txid, ref, state) do
+  defp record_deposit(transfer, {txid, _} = dedup_key, subaddr_index, ref, state) do
     amount = transfer["amount"] || 0
     confirmations = transfer["confirmations"] || 0
     address = transfer["address"] || ""
@@ -215,6 +242,7 @@ defmodule Darks.Poller do
       confirmations: confirmations,
       address: address,
       amount: amount,
+      subaddr_index: subaddr_index,
       reached: false,
       confirmed_at_cycle: nil
     }
@@ -228,8 +256,8 @@ defmodule Darks.Poller do
     })
 
     state
-    |> Map.update!(:seen_txids, &MapSet.put(&1, txid))
-    |> Map.update!(:deposits, &Map.put(&1, txid, deposit))
+    |> Map.update!(:seen_txids, &MapSet.put(&1, dedup_key))
+    |> Map.update!(:deposits, &Map.put(&1, dedup_key, deposit))
   end
 
   # Wrap the lookup callback so a crash doesn't take down the poller.
@@ -246,13 +274,15 @@ defmodule Darks.Poller do
   defp check_confirmations(transfers, state) do
     required = state.confirmations
 
-    Enum.reduce(state.deposits, state, fn {txid, deposit}, acc ->
-      case find_transfer(transfers, txid) do
+    Enum.reduce(state.deposits, state, fn {dedup_key, deposit}, acc ->
+      {txid, subaddr_index} = dedup_key
+
+      case find_transfer(transfers, txid, subaddr_index) do
         %{"confirmations" => new_confs} when new_confs > deposit.confirmations ->
-          handle_confirmation_increase(acc, txid, deposit, new_confs, required)
+          handle_confirmation_increase(acc, dedup_key, deposit, new_confs, required)
 
         %{"confirmations" => new_confs} when new_confs < deposit.confirmations ->
-          handle_reorg(acc, txid, deposit, new_confs, required)
+          handle_reorg(acc, dedup_key, deposit, new_confs, required)
 
         _ ->
           acc
@@ -260,7 +290,7 @@ defmodule Darks.Poller do
     end)
   end
 
-  defp handle_confirmation_increase(state, txid, deposit, new_confs, required) do
+  defp handle_confirmation_increase(state, {txid, _} = dedup_key, deposit, new_confs, required) do
     updated = %{deposit | confirmations: new_confs}
 
     invoke(state.on_confirmation, %{
@@ -280,13 +310,13 @@ defmodule Darks.Poller do
         required: required
       })
 
-      put_in(state, [:deposits, txid], reached)
+      put_in(state, [:deposits, dedup_key], reached)
     else
-      put_in(state, [:deposits, txid], updated)
+      put_in(state, [:deposits, dedup_key], updated)
     end
   end
 
-  defp handle_reorg(state, txid, deposit, new_confs, _) do
+  defp handle_reorg(state, {txid, _} = dedup_key, deposit, new_confs, _) do
     updated = %{deposit | confirmations: new_confs, reached: false, confirmed_at_cycle: nil}
 
     invoke(state.on_reorg, %{
@@ -306,17 +336,25 @@ defmodule Darks.Poller do
       })
     end
 
-    put_in(state, [:deposits, txid], updated)
+    put_in(state, [:deposits, dedup_key], updated)
   end
 
-  defp find_transfer(transfers, txid) do
-    Enum.find(transfers, fn t -> t["txid"] == txid end)
+  # Matches on both (txid, subaddress_index) because one on-chain tx
+  # can pay two subaddresses of the same wallet — wallet-rpc reports
+  # one entry per tuple. Pre-fix a txid-only match returned the first
+  # entry regardless of which subaddress it landed on, so a
+  # confirmation increase for subaddress B was silently attributed to
+  # subaddress A.
+  defp find_transfer(transfers, txid, subaddr_index) do
+    Enum.find(transfers, fn t ->
+      t["txid"] == txid and extract_subaddr_index(t) == subaddr_index
+    end)
   end
 
   # --- Eviction ---
 
   # Remove confirmed deposits after enough poll cycles to prevent unbounded growth.
-  # Also prunes their txids from seen_txids.
+  # Also prunes their (txid, subaddr_index) tuples from seen_txids.
   defp evict_confirmed(state) do
     current_cycle = state.poll_cycle
 
@@ -327,11 +365,11 @@ defmodule Darks.Poller do
       end)
 
     if evict_entries != [] do
-      keys = Enum.map(evict_entries, fn {txid, _} -> txid end)
+      keys = Enum.map(evict_entries, fn {dedup_key, _} -> dedup_key end)
 
       pruned_seen =
-        Enum.reduce(keys, state.seen_txids, fn txid, acc ->
-          MapSet.delete(acc, txid)
+        Enum.reduce(keys, state.seen_txids, fn dedup_key, acc ->
+          MapSet.delete(acc, dedup_key)
         end)
 
       %{state | deposits: Map.new(keep_deposits), seen_txids: pruned_seen}
