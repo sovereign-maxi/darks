@@ -80,6 +80,97 @@ defmodule Darks.PollerTest do
       assert_receive {:deposit, %{ref: "swap_abc", txid: "tx_001", amount: 2_000_000_000_000}}
     end
 
+    test "skips deposits with a non-zero unlock_time" do
+      # A poisoned deposit crafted by an attacker: on-chain
+      # `unlock_time` pins the output as unspendable until block
+      # `unlock_time`. Legitimate wallet-generated deposits always
+      # emit `unlock_time = 0`. Pre-fix the poller credited this
+      # as spendable — the deposit accrued confirmations, filled a
+      # quote, opened a position that traded normally, and at
+      # settlement the venue paid winnings from OTHER unlocked
+      # outputs while the deposit output was unspendable for years.
+      MockClient.set_response(
+        :get_transfers,
+        {:ok,
+         %{
+           "in" => [
+             %{
+               "txid" => "tx_locked",
+               "address" => "8subaddr_1",
+               "amount" => 2_000_000_000_000,
+               "confirmations" => 5,
+               "unlock_time" => 3_000_000,
+               "subaddr_index" => %{"major" => 0, "minor" => 1}
+             }
+           ],
+           "pending" => [],
+           "pool" => []
+         }}
+      )
+
+      pid = start_poller()
+      trigger_poll(pid)
+
+      refute_receive {:deposit, %{txid: "tx_locked"}}, 50
+
+      # AND the txid is now in seen_txids so a subsequent poll
+      # doesn't retry — treating it as processed rather than
+      # continually rejecting.
+      state = :sys.get_state(pid)
+      assert MapSet.member?(state.seen_txids, "tx_locked")
+    end
+
+    test "credits deposits with unlock_time = 0 (default honest case)" do
+      MockClient.set_response(
+        :get_transfers,
+        {:ok,
+         %{
+           "in" => [
+             %{
+               "txid" => "tx_unlocked",
+               "address" => "8subaddr_1",
+               "amount" => 2_000_000_000_000,
+               "confirmations" => 1,
+               "unlock_time" => 0,
+               "subaddr_index" => %{"major" => 0, "minor" => 1}
+             }
+           ],
+           "pending" => [],
+           "pool" => []
+         }}
+      )
+
+      pid = start_poller()
+      trigger_poll(pid)
+
+      assert_receive {:deposit, %{ref: "swap_abc", txid: "tx_unlocked"}}
+    end
+
+    test "credits deposits with missing unlock_time field (older wallet-rpc responses)" do
+      MockClient.set_response(
+        :get_transfers,
+        {:ok,
+         %{
+           "in" => [
+             %{
+               "txid" => "tx_no_field",
+               "address" => "8subaddr_1",
+               "amount" => 2_000_000_000_000,
+               "confirmations" => 1,
+               "subaddr_index" => %{"major" => 0, "minor" => 1}
+             }
+           ],
+           "pending" => [],
+           "pool" => []
+         }}
+      )
+
+      pid = start_poller()
+      trigger_poll(pid)
+
+      assert_receive {:deposit, %{ref: "swap_abc", txid: "tx_no_field"}}
+    end
+
     test "ignores transfers to unknown subaddresses" do
       MockClient.set_response(
         :get_transfers,

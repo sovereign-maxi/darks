@@ -147,6 +147,25 @@ defmodule Darks.Poller do
       MapSet.member?(state.seen_txids, txid) ->
         state
 
+      time_locked?(transfer) ->
+        # `unlock_time > 0` means the sender pinned an on-chain lock:
+        # the output is unspendable until block-height / timestamp
+        # `unlock_time` passes. Legitimate wallet-generated deposits
+        # always emit `unlock_time = 0` (the default 10-block
+        # confirmations rule is enforced separately). A non-zero
+        # value is either an attacker crafting a poisoned deposit
+        # (accrues confirmations, gets credited, but the underlying
+        # output is unspendable for years while the venue pays
+        # winnings from OTHER unlocked outputs) or a coinbase reward
+        # (`unlock_time = 60` block-based, which we shouldn't
+        # normally see because `get_transfers` is called with
+        # `in: true` only, not `coinbase: true`). Either way, skip.
+        Logger.warning(
+          "Poller: skipping time-locked deposit, txid=#{txid}, unlock_time=#{transfer["unlock_time"]}"
+        )
+
+        Map.update!(state, :seen_txids, &MapSet.put(&1, txid))
+
       map_size(state.deposits) >= state.max_tracked ->
         Logger.warning(
           "Poller: max_tracked (#{state.max_tracked}) reached, dropping deposit #{txid}"
@@ -162,6 +181,18 @@ defmodule Darks.Poller do
           _ ->
             state
         end
+    end
+  end
+
+  # Wallet-rpc `get_transfers` returns `unlock_time` per transfer.
+  # `nil` and `0` are the honest defaults; anything else is a
+  # deposit-time lock we cannot credit as spendable collateral.
+  defp time_locked?(transfer) do
+    case transfer["unlock_time"] do
+      nil -> false
+      0 -> false
+      n when is_integer(n) and n > 0 -> true
+      _ -> false
     end
   end
 
