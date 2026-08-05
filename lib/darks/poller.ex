@@ -163,6 +163,36 @@ defmodule Darks.Poller do
   defp incoming?(%{"direction" => "out"}), do: false
   defp incoming?(_), do: true
 
+  # Wallet-rpc amount is trust-boundary input — a malformed response
+  # (upstream JSON parse quirk, wallet-rpc version drift) that
+  # returns amount as a string, negative integer, or float would
+  # otherwise flow straight into money comparisons. `nil || 0` was
+  # the pre-fix fallback but silently converted junk to zero, which
+  # meant a live deposit for the wrong shape was credited as
+  # zero-amount — silently under-crediting the user's fill. Enforce
+  # non-negative integer at the boundary; anything else = 0 AND log
+  # so operators see the shape drift.
+  defp extract_amount(transfer) do
+    case transfer["amount"] do
+      n when is_integer(n) and n >= 0 ->
+        n
+
+      other ->
+        Logger.warning(
+          "Poller: rejecting non-integer amount, txid=#{inspect(transfer["txid"])}, amount=#{inspect(other)}"
+        )
+
+        0
+    end
+  end
+
+  defp extract_confirmations(transfer) do
+    case transfer["confirmations"] do
+      n when is_integer(n) and n >= 0 -> n
+      _ -> 0
+    end
+  end
+
   defp process_transfers(transfers, state) do
     Enum.reduce(transfers, state, fn transfer, acc ->
       maybe_record_deposit(transfer, acc)
@@ -233,8 +263,8 @@ defmodule Darks.Poller do
   end
 
   defp record_deposit(transfer, {txid, _} = dedup_key, subaddr_index, ref, state) do
-    amount = transfer["amount"] || 0
-    confirmations = transfer["confirmations"] || 0
+    amount = extract_amount(transfer)
+    confirmations = extract_confirmations(transfer)
     address = transfer["address"] || ""
 
     deposit = %{
