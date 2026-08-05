@@ -150,37 +150,42 @@ defmodule Darks.Client do
   end
 
   @doc """
-  Describe a multisig transaction set without signing or submitting it.
+  Describes every transaction in an unsigned multisig txset. Returns
+  a list — monero-wallet-rpc's `describe_transfer` returns one `desc`
+  entry per transaction, and `transfer_split` can produce many.
 
-  Returns the recipients (addresses + amounts) and fee parsed from
-  the multisig tx blob. Used by signing peers to inspect what they
-  are being asked to sign before committing a signature: defense
-  in depth against a compromised leader sending an arbitrary
-  unsigned tx for blind co-signature.
+  Callers signing multisig sets MUST inspect every element; earlier
+  revisions parsed only `desc[0]` which let a compromised builder
+  smuggle unbounded outflows past a per-transaction policy check by
+  building a `transfer_split` with a decoy first tx.
+
+  Each element carries `unlock_time` so the caller can reject
+  time-locked spends the wallet would otherwise accept.
+
+  Used by signing peers to inspect what they are being asked to sign
+  before committing a signature: defense in depth against a
+  compromised leader sending an arbitrary unsigned tx for blind
+  co-signature.
   """
   @spec describe_transfer(multisig_txset :: String.t()) ::
           {:ok,
-           %{
-             recipients: [%{address: String.t(), amount: non_neg_integer()}],
-             fee: non_neg_integer(),
-             amount_in: non_neg_integer(),
-             amount_out: non_neg_integer(),
-             change_amount: non_neg_integer(),
-             change_address: String.t() | nil
-           }}
+           [
+             %{
+               recipients: [%{address: String.t(), amount: non_neg_integer()}],
+               fee: non_neg_integer(),
+               amount_in: non_neg_integer(),
+               amount_out: non_neg_integer(),
+               change_amount: non_neg_integer(),
+               change_address: String.t() | nil,
+               unlock_time: non_neg_integer()
+             }
+           ]}
           | {:error, term()}
   def describe_transfer(multisig_txset) when is_binary(multisig_txset) do
     case rpc_call("describe_transfer", %{multisig_txset: multisig_txset}) do
-      {:ok, %{"desc" => [desc | _]}} when is_map(desc) ->
-        {:ok,
-         %{
-           recipients: parse_recipients(Map.get(desc, "recipients", [])),
-           fee: Map.get(desc, "fee", 0),
-           amount_in: Map.get(desc, "amount_in", 0),
-           amount_out: Map.get(desc, "amount_out", 0),
-           change_amount: Map.get(desc, "change_amount", 0),
-           change_address: Map.get(desc, "change_address")
-         }}
+      {:ok, %{"desc" => descs}} when is_list(descs) and descs != [] ->
+        parsed = Enum.map(descs, &parse_desc/1)
+        {:ok, parsed}
 
       {:ok, _} ->
         {:error, :unexpected_response}
@@ -188,6 +193,18 @@ defmodule Darks.Client do
       error ->
         error
     end
+  end
+
+  defp parse_desc(desc) when is_map(desc) do
+    %{
+      recipients: parse_recipients(Map.get(desc, "recipients", [])),
+      fee: Map.get(desc, "fee", 0),
+      amount_in: Map.get(desc, "amount_in", 0),
+      amount_out: Map.get(desc, "amount_out", 0),
+      change_amount: Map.get(desc, "change_amount", 0),
+      change_address: Map.get(desc, "change_address"),
+      unlock_time: Map.get(desc, "unlock_time", 0)
+    }
   end
 
   defp parse_recipients(list) when is_list(list) do

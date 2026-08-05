@@ -145,7 +145,9 @@ alias Darks.Multisig
 {:ok, %{n_outputs: n}} = Multisig.import_info([peer1_export, peer2_export])
 
 # Signing peers inspect the leader-built transaction before signing.
-{:ok, %{recipients: dests, fee: fee}} = Multisig.describe(unsigned_tx_hex)
+# describe/1 returns one entry per transaction — a transfer_split can
+# produce many, and callers MUST inspect all of them.
+{:ok, [%{recipients: dests, fee: fee} | _]} = Multisig.describe(unsigned_tx_hex)
 
 # Sign and submit.
 {:ok, %{tx_data_hex: signed, tx_hash_list: hashes}} = Multisig.sign(unsigned_tx_hex)

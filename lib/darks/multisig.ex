@@ -102,14 +102,17 @@ defmodule Darks.Multisig do
   """
   @spec describe(tx_data_hex :: String.t()) ::
           {:ok,
-           %{
-             recipients: [%{address: String.t(), amount: non_neg_integer()}],
-             fee: non_neg_integer(),
-             amount_in: non_neg_integer(),
-             amount_out: non_neg_integer(),
-             change_amount: non_neg_integer(),
-             change_address: String.t() | nil
-           }}
+           [
+             %{
+               recipients: [%{address: String.t(), amount: non_neg_integer()}],
+               fee: non_neg_integer(),
+               amount_in: non_neg_integer(),
+               amount_out: non_neg_integer(),
+               change_amount: non_neg_integer(),
+               change_address: String.t() | nil,
+               unlock_time: non_neg_integer()
+             }
+           ]}
           | {:error, term()}
   def describe(tx_data_hex) do
     client().describe_transfer(tx_data_hex)
