@@ -35,8 +35,17 @@ defmodule Darks.Poller do
   @default_health_ms 60_000
   @default_max_tracked 10_000
 
-  # Confirmed deposits are evicted after this many additional poll cycles.
-  @confirmed_ttl_cycles 100
+  # Confirmed deposits are evicted after this many additional poll
+  # cycles. Sized to keep the deposit tracked well past the reorg
+  # window callers care about — at the default 15s poll interval,
+  # 480 cycles = ~2 hours. Reorg depth in Monero drops sharply after
+  # 10 confirmations (~20 minutes) but rare deep reorgs beyond that
+  # window have been observed; the extra margin lets `handle_reorg`
+  # still fire even when the original deposit is long past its
+  # confirmation threshold. Under-sizing this was the root of a
+  # class of bugs: a deep reorg after eviction produced no
+  # `on_reorg` callback at all, so the credited position stood.
+  @confirmed_ttl_cycles 480
 
   # --- Public API ---
 
