@@ -22,6 +22,14 @@ defmodule Darks.TxBuilder do
   @default_priority 1
   @default_ring_size 16
 
+  # Monero addresses are Base58-encoded: 95 characters for standard
+  # and subaddresses, 106 for integrated addresses. The leading
+  # character encodes the network (mainnet/stagenet/testnet) and is
+  # deliberately NOT pinned — a wrong-network address is rejected by
+  # the wallet RPC at transfer time. This check exists to fail fast
+  # on typos and non-address input before params reach the wallet.
+  @address_pattern ~r/\A[1-9A-HJ-NP-Za-km-z]{95}([1-9A-HJ-NP-Za-km-z]{11})?\z/
+
   # --- Public API ---
 
   @doc "Build transfer params for a payout."
@@ -41,18 +49,21 @@ defmodule Darks.TxBuilder do
   # --- Private Helpers ---
 
   defp build_transfer(address, amount_piconero)
-       when is_binary(address) and byte_size(address) > 0 and is_integer(amount_piconero) and
-              amount_piconero > 0 do
-    params = %{
-      destinations: [%{address: address, amount: amount_piconero}],
-      priority: @default_priority,
-      ring_size: @default_ring_size,
-      subtract_fee_from_outputs: [0],
-      do_not_relay: true,
-      get_tx_hex: true
-    }
+       when is_binary(address) and is_integer(amount_piconero) and amount_piconero > 0 do
+    if address =~ @address_pattern do
+      params = %{
+        destinations: [%{address: address, amount: amount_piconero}],
+        priority: @default_priority,
+        ring_size: @default_ring_size,
+        subtract_fee_from_outputs: [0],
+        do_not_relay: true,
+        get_tx_hex: true
+      }
 
-    {:ok, params}
+      {:ok, params}
+    else
+      {:error, :invalid_address}
+    end
   end
 
   defp build_transfer(_, _) do

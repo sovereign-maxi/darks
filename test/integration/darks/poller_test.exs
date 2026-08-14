@@ -629,4 +629,66 @@ defmodule Darks.PollerTest do
       assert Process.alive?(pid)
     end
   end
+
+  # --- Confirmed Deposit Eviction ---
+
+  describe "confirmed deposit eviction" do
+    test "evicted deposits are never re-reported from wallet history" do
+      # Regression: evict_confirmed used to also prune the deposit's
+      # key from seen_txids. get_transfers returns the wallet's FULL
+      # incoming history on every poll (no height filter), so the
+      # evicted deposit was rediscovered as "new" on the next cycle —
+      # on_deposit re-fired immediately and on_confirmed re-fired on
+      # the next confirmation increase. Non-idempotent callers were
+      # double-credited once per TTL window, and the rediscovered
+      # zombie entries grew the deposits map until max_tracked
+      # started dropping live deposits.
+      transfer = fn confs ->
+        {:ok,
+         %{
+           "in" => [
+             %{
+               "txid" => "tx_evict",
+               "address" => "8subaddr_1",
+               "amount" => 1_000_000_000_000,
+               "confirmations" => confs,
+               "subaddr_index" => %{"major" => 0, "minor" => 1}
+             }
+           ],
+           "pending" => [],
+           "pool" => []
+         }}
+      end
+
+      MockClient.set_response(:get_transfers, transfer.(1))
+
+      pid = start_poller(confirmations: 3)
+      trigger_poll(pid)
+      assert_receive {:deposit, %{txid: "tx_evict"}}
+
+      MockClient.set_response(:get_transfers, transfer.(3))
+      trigger_poll(pid)
+      assert_receive {:confirmation, %{txid: "tx_evict", confirmations: 3}}
+      assert_receive {:confirmed, %{txid: "tx_evict", confirmations: 3}}
+
+      # Drive the poller well past the 480-cycle confirmed-deposit TTL
+      # so the entry is evicted from the deposits map.
+      Enum.each(1..490, fn _ -> trigger_poll(pid) end)
+
+      state = :sys.get_state(pid)
+      assert state.deposits == %{}
+      # The dedup key survives eviction: the transfer is still in
+      # wallet history, so without permanent dedup it would be
+      # rediscovered as "new" on the very next poll.
+      assert MapSet.member?(state.seen_txids, {"tx_evict", 1})
+
+      refute_receive {:deposit, %{txid: "tx_evict"}}, 100
+
+      # A confirmation increase must not re-fire anything either.
+      MockClient.set_response(:get_transfers, transfer.(4))
+      trigger_poll(pid)
+      refute_receive {:confirmation, %{txid: "tx_evict"}}, 100
+      refute_receive {:confirmed, %{txid: "tx_evict"}}, 100
+    end
+  end
 end

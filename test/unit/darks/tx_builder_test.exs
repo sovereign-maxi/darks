@@ -89,5 +89,32 @@ defmodule Darks.TxBuilderTest do
     test "zero amount refund returns error" do
       assert {:error, :invalid_params} = TxBuilder.build_refund(@valid_address, 0)
     end
+
+    test "short binary address returns :invalid_address" do
+      assert {:error, :invalid_address} =
+               TxBuilder.build_payout("8some_short_addr", @valid_amount)
+    end
+
+    test "address with non-Base58 characters returns :invalid_address" do
+      # '0', 'O', 'I' and 'l' are excluded from the Base58 alphabet.
+      bad = String.replace(@valid_address, "8", "0", global: false)
+      assert {:error, :invalid_address} = TxBuilder.build_payout(bad, @valid_amount)
+    end
+
+    test "94-character address returns :invalid_address" do
+      assert {:error, :invalid_address} =
+               TxBuilder.build_payout(String.slice(@valid_address, 0..93), @valid_amount)
+    end
+
+    test "107-character address returns :invalid_address" do
+      assert {:error, :invalid_address} =
+               TxBuilder.build_payout(@valid_address <> "123456789111", @valid_amount)
+    end
+
+    test "106-character integrated address is accepted" do
+      integrated = @valid_address <> "12345678911"
+      assert {:ok, params} = TxBuilder.build_payout(integrated, @valid_amount)
+      assert [%{address: ^integrated, amount: @valid_amount}] = params.destinations
+    end
   end
 end

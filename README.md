@@ -4,6 +4,8 @@ Into the dark.
 
 Stateless Monero wallet RPC primitives: JSON-RPC client, subaddress generation, deposit watching, transaction building, and multisig wallet operations. Products depend on Darks for all Monero chain interactions.
 
+Source: [github.com/sovereign-maxi/darks](https://github.com/sovereign-maxi/darks)
+
 ## Installation
 
 Add `darks` to your dependencies in `mix.exs`:
@@ -233,4 +235,4 @@ end
 
 ## License
 
-MIT
+MIT. See [LICENSE](LICENSE).

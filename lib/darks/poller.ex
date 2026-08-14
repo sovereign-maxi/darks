@@ -6,6 +6,24 @@ defmodule Darks.Poller do
   Uses callbacks instead of an event bus: the calling application
   provides functions to handle each lifecycle event.
 
+  ## Callback contract
+
+  Callbacks MUST be idempotent on the `{txid, subaddr_index}` tuple.
+  All poller state is in-memory, so every start (first boot, deploy,
+  crash recovery) replays the wallet's full incoming history:
+  `on_deposit` fires for every historical transfer and `on_confirmed`
+  re-fires for every transfer already past the `:confirmations`
+  threshold. The replay is deliberate — it surfaces deposits made
+  while the poller was down — but a non-idempotent `on_confirmed`
+  handler double-credits on every restart. A deposit that re-confirms
+  after `on_reorg` / `on_unconfirmed` also fires `on_confirmed`
+  again.
+
+  Callbacks run in unlinked tasks: they may execute concurrently and
+  arrive out of order (a caller can receive `on_confirmed` before
+  the `on_deposit` from the same poll cycle). Handlers must not rely
+  on delivery ordering.
+
   ## Options
 
   * `:lookup_subaddress`: `fn subaddr_index -> {:ok, ref} | :not_found end` (required)
@@ -221,8 +239,8 @@ defmodule Darks.Poller do
         # confirmations rule is enforced separately). A non-zero
         # value is either an attacker crafting a poisoned deposit
         # (accrues confirmations, gets credited, but the underlying
-        # output is unspendable for years while the venue pays
-        # winnings from OTHER unlocked outputs) or a coinbase reward
+        # output is unspendable for years while the operator pays
+        # withdrawals from OTHER unlocked outputs) or a coinbase reward
         # (`unlock_time = 60` block-based, which we shouldn't
         # normally see because `get_transfers` is called with
         # `in: true` only, not `coinbase: true`). Either way, skip.
@@ -383,29 +401,28 @@ defmodule Darks.Poller do
 
   # --- Eviction ---
 
-  # Remove confirmed deposits after enough poll cycles to prevent unbounded growth.
-  # Also prunes their (txid, subaddr_index) tuples from seen_txids.
+  # Remove confirmed deposits after enough poll cycles to prevent
+  # unbounded growth of the deposits map.
+  #
+  # The (txid, subaddr_index) dedup key is deliberately NOT pruned
+  # from seen_txids: get_transfers is called without a height filter,
+  # so the wallet's full incoming history returns on every poll and
+  # an evicted deposit would be rediscovered as "new" on the next
+  # cycle. Pre-fix that re-fired on_deposit immediately and
+  # on_confirmed on the next confirmation increase — double-crediting
+  # non-idempotent callers once per TTL window — while the
+  # rediscovered zombie entries grew the deposits map until
+  # max_tracked started dropping live deposits. seen_txids therefore
+  # grows monotonically (~100 bytes per lifetime deposit); that is
+  # the price of permanent dedup.
   defp evict_confirmed(state) do
-    current_cycle = state.poll_cycle
-
-    {evict_entries, keep_deposits} =
+    {_, keep_deposits} =
       Enum.split_with(state.deposits, fn {_, deposit} ->
         deposit.reached and deposit.confirmed_at_cycle != nil and
-          current_cycle - deposit.confirmed_at_cycle > @confirmed_ttl_cycles
+          state.poll_cycle - deposit.confirmed_at_cycle > @confirmed_ttl_cycles
       end)
 
-    if evict_entries != [] do
-      keys = Enum.map(evict_entries, fn {dedup_key, _} -> dedup_key end)
-
-      pruned_seen =
-        Enum.reduce(keys, state.seen_txids, fn dedup_key, acc ->
-          MapSet.delete(acc, dedup_key)
-        end)
-
-      %{state | deposits: Map.new(keep_deposits), seen_txids: pruned_seen}
-    else
-      state
-    end
+    %{state | deposits: Map.new(keep_deposits)}
   end
 
   # --- Balance Sync ---
