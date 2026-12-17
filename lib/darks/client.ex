@@ -19,8 +19,6 @@ defmodule Darks.Client do
         finch_name: Darks.Finch
   """
 
-  require Logger
-
   @default_timeout_ms 10_000
 
   # --- Public API ---
